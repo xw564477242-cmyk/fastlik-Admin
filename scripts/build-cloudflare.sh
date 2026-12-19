@@ -5,8 +5,8 @@ set -euo pipefail
 : "${FASTLINK_BUILD_SHA:?FASTLINK_BUILD_SHA is required}"
 
 case "$FASTLINK_ENVIRONMENT" in
-  SANDBOX|TEST|PRODUCTION) ;;
-  *) echo "FASTLINK_ENVIRONMENT must be SANDBOX, TEST, or PRODUCTION" >&2; exit 1 ;;
+  SANDBOX|TEST|UAT|PRODUCTION) ;;
+  *) echo "FASTLINK_ENVIRONMENT must be SANDBOX, TEST, UAT, or PRODUCTION" >&2; exit 1 ;;
 esac
 
 if [[ ! "$FASTLINK_BUILD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then

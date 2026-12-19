@@ -1,5 +1,5 @@
 const BACKEND_ORIGIN_PATTERN = /^https:\/\/[^/]+$/;
-const ALLOWED_ENVIRONMENTS = new Set(["SANDBOX", "TEST", "PRODUCTION"]);
+const ALLOWED_ENVIRONMENTS = new Set(["SANDBOX", "TEST", "UAT", "PRODUCTION"]);
 
 function requiredBinding(env, name) {
   const value = env[name]?.trim();
@@ -24,6 +24,9 @@ function runtimeIdentity(env) {
   }
   if (environment === "SANDBOX" && (!serviceName.endsWith("-dev") || !proxyId.endsWith("-dev"))) {
     throw new Error("SANDBOX Worker identity must use isolated -dev names");
+  }
+  if (environment === "UAT" && (!serviceName.endsWith("-uat") || !proxyId.endsWith("-uat"))) {
+    throw new Error("UAT Worker identity must use isolated -uat names");
   }
 
   return { environment, serviceName, proxyId, apiUrl, buildSha };
