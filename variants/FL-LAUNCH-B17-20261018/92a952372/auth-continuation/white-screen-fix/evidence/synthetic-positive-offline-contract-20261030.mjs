@@ -1,0 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {createRequire,stripTypeScriptTypes} from 'node:module';
+import {createHash} from 'node:crypto';
+const root=path.dirname(path.dirname(new URL(import.meta.url).pathname));
+const q=path.resolve(root,'../../..');
+const backendPath=path.join(q,'backend-overlay/src/launch/admin-revenue-preview-read.js');
+const frontendPath=path.join(root,'source/src/adminRevenueReadContract.ts');
+const backendSource=fs.readFileSync(backendPath,'utf8');
+const frontendSource=fs.readFileSync(frontendPath,'utf8');
+const exports={};
+class ContractError extends Error {}
+vm.runInNewContext(backendSource,{exports,Date,Object,Number,String,Promise,Array,require:(name)=>{assert.equal(name,'@nestjs/common');return {NotFoundException:ContractError,BadRequestException:ContractError,ServiceUnavailableException:ContractError}}},{filename:backendPath});
+const front=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(frontendSource)).toString('base64'));
+const tenant='b9_tenant_A_20261016',child='b10_customer_A_20261017';
+const instant=new Date('2026-10-30T00:00:00.000Z');
+const query={feeType:'CARD_MONTHLY',assetCode:'USDT',limit:10,offset:0};
+const row={id:'B17_SYNTH_OFFLINE_FEE',tenantId:tenant,environment:'TEST',feeType:'CARD_MONTHLY',policyVersion:1,policySource:'TENANT',assetCode:'USDT',baseAmount:'10.000000000000000000',rate:'0.100000000000000000',feeAmount:'1.000000000000000000',referralRate:null,referralAmount:null,referralId:null,createdAt:instant};
+let feeCalls=0;
+const feeDb={feeAssessment:{findMany:async(args)=>{feeCalls++;assert.equal(args.where.tenantId,tenant);assert.equal(args.where.environment,'TEST');assert.equal(args.where.feeType,'CARD_MONTHLY');assert.equal(args.where.assetCode,'USDT');return [row]},count:async()=>1}};
+const fee=await exports.previewFeeRead(feeDb,tenant,{...query,limit:String(query.limit),offset:String(query.offset)});
+const parsed=front.parseFeePage(JSON.stringify(fee),tenant,query);
+assert.equal(parsed.data.length,1);assert.equal(parsed.data[0].feeAmount,row.feeAmount);assert.equal(parsed.data[0].baseAmount,row.baseAmount);assert.equal(feeCalls,1);
+const ref={id:'B17_SYNTH_OFFLINE_REFERRAL',tenantId:tenant,environment:'TEST',childCustomerId:child,referrerCustomerId:'B17_SYNTH_OFFLINE_PARENT',status:'ACTIVE',effectiveAt:instant,endedAt:null,createdAt:instant,updatedAt:instant};
+const referral=await exports.previewReferralRead({customerReferral:{findUnique:async(args)=>{assert.equal(args.where.childCustomerId_tenantId_environment.childCustomerId,child);return ref}}},tenant,child,()=>instant);
+assert.equal(front.parseReferral(JSON.stringify(referral),tenant,child,instant.getTime()).status,'ACTIVE');
+await assert.rejects(()=>exports.previewReferralRead({customerReferral:{findUnique:async()=>({...ref,status:'DISABLED'})}},tenant,child,()=>instant),/Read object not found/);
+assert.throws(()=>front.parseFeePage(JSON.stringify({...fee,data:[{...fee.data[0],feeAmount:1}]}),tenant,query));
+assert.throws(()=>front.parseReferral(JSON.stringify({...referral,tenantId:'OTHER_TENANT'}),tenant,child,instant.getTime()));
+const result={status:'PASS_OFFLINE_SYNTHETIC_CONTRACT_ONLY',checks:['backend fee positive object to frontend exact decimal-string parser and fixed filter mapping','backend active referral object to frontend identity/status/date parser','disabled referral denied; numeric amount and cross-tenant response refused'],backendSHA256:createHash('sha256').update(backendSource).digest('hex'),frontendSHA256:createHash('sha256').update(frontendSource).digest('hex'),isolation:{database:false,network:false,browser:false,secret:false,deployment:false},limitations:['Nest exception types substituted locally; not actual Nest/Prisma/database/UI execution','Offline objects were not inserted or displayed in the deployed Admin','Frontend parser mapping tested; React visual rendering not tested']};
+const out=path.join(root,'evidence/SYNTHETIC-POSITIVE-OFFLINE-CONTRACT-20261030.json');
+fs.writeFileSync(out,JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600});
+console.log(JSON.stringify(result));
+

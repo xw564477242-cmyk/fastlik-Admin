@@ -1,0 +1,11 @@
+import {useEffect,useState,type FormEvent} from 'react'
+import {productionApi,type AdminSession} from './productionApi'
+import {TreasuryReconciliationWorkspace} from './TreasuryReconciliationWorkspace'
+import './login.css'
+export function B9App(){
+ const [session,setSession]=useState<AdminSession|null>(null),[tenant,setTenant]=useState('b9_tenant_A_20261016'),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function login(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{const s=await productionApi.login('/api',tenant,email,password);setPassword('');await productionApi.me('/api',s.accessToken);setSession(s);}catch{setSession(null);setError('管理员登录失败，请核对本批账号或服务状态。');}finally{setPassword('');setBusy(false);}}
+ async function logout(){if(!session)return;setBusy(true);try{await productionApi.logout('/api',session.accessToken);setSession(null);setPassword('');}catch{setError('退出未确认，请停止本批服务或等待会话到期。');}finally{setPassword('');setSession(null);setBusy(false);}}
+ useEffect(()=>{if(!session)return;const left=Date.parse(session.expiresAt)-Date.now();const id=window.setTimeout(()=>{setSession(null);setPassword('');setError('会话已到期，请重新登录。');},Math.max(0,left));return()=>window.clearTimeout(id);},[session]);
+ return <main style={{padding:24}}><h1>FastLink 本地DEV联调</h1><p>仅管理员登录及四个财务对账GET只读；资金写入关闭。本地联调不代表部署或Gate1通过。</p>{error&&<p role="alert">{error}</p>}{!session?<form onSubmit={login}><h2>管理员登录</h2><label>Tenant ID / Slug<input aria-label="Tenant ID / Slug" value={tenant} onChange={e=>setTenant(e.target.value)} required/></label><label>管理员邮箱<input aria-label="管理员邮箱" type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="off"/></label><label>密码<input aria-label="密码" type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={10} autoComplete="off"/></label><button disabled={busy}>登录本地DEV</button></form>:<><p>已登录 {session.user.email} · {session.user.tenantId} · {session.user.environment}</p><button onClick={()=>void logout()} disabled={busy}>退出登录</button><TreasuryReconciliationWorkspace session={session} tenantId={session.user.tenantId} runtimeEnvironment="LOCAL" invalidateSession={()=>setSession(null)}/></>}</main>
+}
