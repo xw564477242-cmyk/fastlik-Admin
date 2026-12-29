@@ -1,0 +1,6 @@
+import fs from 'node:fs';import path from 'node:path';import{spawn}from'node:child_process';
+const task=path.dirname(new URL(import.meta.url).pathname),project=path.join(task,'project');
+const env={PATH:'/opt/homebrew/bin:/usr/bin:/bin',HOME:process.env.HOME,LANG:'en_US.UTF-8',LC_ALL:'C',TMPDIR:path.join(task,'tmp'),CI:'true'};const results=[];
+for(const [name,args]of[['strict-app-types',['node_modules/typescript/bin/tsc','--project','tsconfig.app.json','--noEmit']],['management-mocks',['--experimental-strip-types','--test','tests/fullAdminManagementRead.test.mjs']],['existing-production-boundary',['scripts/verify-sprint12-production.mjs']],['existing-dev-boundary',['scripts/verify-dev-admin.mjs']]]){
+ const log=fs.openSync(path.join(task,name+'.log'),'wx',0o600);const start=new Date().toISOString();const child=spawn(process.execPath,args,{cwd:project,env,stdio:['ignore',log,log],shell:false});const code=await new Promise((ok,no)=>{child.on('error',no);child.on('close',ok)});fs.closeSync(log);results.push({name,exitCode:code,startedUtc:start,endedUtc:new Date().toISOString()});console.log(name,code);fs.writeFileSync(path.join(task,'TARGETED-RESULTS.json'),JSON.stringify(results,null,2)+'\n',{mode:0o600});if(code!==0){process.exitCode=1;break;}
+}

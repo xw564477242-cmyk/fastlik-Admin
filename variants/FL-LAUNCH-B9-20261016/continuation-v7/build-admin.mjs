@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {build,version} from '/__FASTLINK_LOCAL_ONLY__/Developer/FastLink/fastlik-Admin/node_modules/vite/dist/node/index.js';
+import react from '/__FASTLINK_LOCAL_ONLY__/Developer/FastLink/fastlik-Admin/node_modules/@vitejs/plugin-react/dist/index.js';
+const revision=path.dirname(fileURLToPath(import.meta.url)),base=path.dirname(revision),source=path.join(base,'admin'),out=path.join(revision,'admin-dist');
+if(process.env.VITE_FASTLINK_ENVIRONMENT!=='TEST'||process.env.VITE_FASTLINK_API_URL!=='/api')throw Error('EXACT_PUBLIC_BUILD_INPUTS_REQUIRED');
+if(fs.existsSync(out))throw Error('NEW_UI_OUTPUT_MUST_NOT_EXIST_NO_OVERWRITE');
+const digest=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const paths=['src/runtimeConfig.ts','src/main.tsx','src/B9App.tsx'];const before=paths.map(file=>({file,sha256:digest(path.join(source,file))}));
+await build({root:source,configFile:false,envDir:false,base:'/',plugins:[react()],cacheDir:path.join(revision,'vite-cache'),build:{outDir:out,emptyOutDir:false},logLevel:'warn'});
+if(before.some(x=>digest(path.join(source,x.file))!==x.sha256))throw Error('SEALED_UI_SOURCE_CHANGED');
+if(!fs.readFileSync(path.join(out,'runtime-config.js')).equals(fs.readFileSync(path.join(source,'public/runtime-config.js'))))throw Error('HISTORICAL_RUNTIME_METADATA_CHANGED');
+const files=[];function visit(dir){for(const name of fs.readdirSync(dir)){const p=path.join(dir,name);if(fs.statSync(p).isDirectory())visit(p);else files.push({file:path.relative(revision,p),sha256:digest(p)});}}visit(out);
+const result={status:'PASS_SINGLE_OFFLINE_UI_BUILD_ONLY',vite:version,publicBuildInputs:{VITE_FASTLINK_ENVIRONMENT:'TEST',VITE_FASTLINK_API_URL:'/api'},envDir:false,sourceBeforeAndAfter:before,files,backendRecompiled:false,oldDistTouched:false,browserRun:false,uiPass:false,scope:'Same sealed B9 UI source and fail-closed checks; only required build inputs supplied; historical runtime buildSha preserved, manifest identifies candidate.'};
+fs.writeFileSync(path.join(revision,'UI-BUILD-RESULT.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600});process.stdout.write(JSON.stringify(result)+'\n');

@@ -1,0 +1,1 @@
+import {defineConfig} from 'vite';import react from '@vitejs/plugin-react';import path from 'node:path';export default defineConfig({base:'/',plugins:[react()],cacheDir:path.resolve(import.meta.dirname,'../vite-cache'),build:{outDir:'dist',emptyOutDir:false},logLevel:'warn'});

@@ -1,0 +1,11 @@
+**
+!backend-overlay
+!backend-overlay/src
+!backend-overlay/src/admin-card-config
+!backend-overlay/src/admin-card-config/*.js
+!backend-overlay/src/launch
+!backend-overlay/src/launch/admin-revenue-preview-read.js
+!backend-overlay/src/launch/admin-restored-read-routing.js
+!build-recipe-r2
+!build-recipe-r2/Dockerfile
+!build-recipe-r2/CONTEXT.json
