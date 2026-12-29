@@ -1,4 +1,9 @@
-export { adminRequestAllowed as launchAdminRequestAllowed } from './launch/b10-policy'
+import { adminRequestAllowed } from './launch/b10-policy'
+
+// Match the two existing read-only health routes permitted by both preview layers.
+export const launchAdminRequestAllowed = (target: string, method = 'GET') =>
+  (method === 'GET' && (target === '/health' || target === '/health/readiness'))
+  || adminRequestAllowed(target, method)
 
 export type SupportReference = Readonly<{version: 1; tenantId: string; environment: 'SANDBOX' | 'TEST'; traceId: string}>
 export type SupportAudit = SupportReference & Readonly<{

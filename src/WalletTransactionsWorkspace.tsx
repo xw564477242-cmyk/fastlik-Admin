@@ -12,6 +12,7 @@ import {
 } from './adminWalletTransactionContract'
 import { adminWalletTransactionHttpTransport } from './adminWalletTransactionClient'
 import type { AdminSession } from './productionApi'
+import { WalletAccountHistoryWorkspace } from './WalletAccountHistoryWorkspace'
 import {
   acceptsMountedResponse,
   beginRequest,
@@ -45,6 +46,8 @@ export function WalletTransactionsWorkspace({
   onUnauthorized: () => void
   now?: () => number
 }) {
+  const [accountLink, setAccountLink] = useState<{ scope: string; snapshot: AdminWalletTransactionSnapshot; id: string } | null>(null)
+  const [selection, setSelection] = useState<{ scope: string; snapshot: AdminWalletTransactionSnapshot; id: string } | null>(null)
   const [query, setQuery] = useState<AdminWalletTransactionQuery>(initialQuery)
   const tokenMarker = useRef<{ token: string; marker: string } | null>(null)
   if (!tokenMarker.current || tokenMarker.current.token !== session.accessToken) {
@@ -72,6 +75,8 @@ export function WalletTransactionsWorkspace({
       && currentScope.current === baseScope
       && currentToken.current === session.accessToken
       && acceptsMountedResponse(lifecycle.mounted.current, lifecycle.requestGate.current, ticket, baseScope)
+    setAccountLink(null)
+    setSelection(null)
     setView(Object.freeze({ scope: baseScope, busy: true, snapshot: previous, error: '' }))
     try {
       const result = await loadAdminWalletTransactions(client, session, tenantId, requestedQuery, previous, controller.signal, now)
@@ -96,20 +101,31 @@ export function WalletTransactionsWorkspace({
   }, [baseScope]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeFilters = (patch: Partial<AdminWalletTransactionQuery>) => {
+    setAccountLink(null)
+    setSelection(null)
     lifecycle.requestAbort.current?.abort()
     invalidateRequests(lifecycle.requestGate.current)
     setView(emptyView(baseScope))
     setQuery((current) => Object.freeze({ ...current, ...patch, offset: 0 }))
   }
   const movePage = (offset: number) => {
+    setAccountLink(null)
+    setSelection(null)
     lifecycle.requestAbort.current?.abort()
     invalidateRequests(lifecycle.requestGate.current)
     setView(emptyView(baseScope))
     setQuery((current) => Object.freeze({ ...current, offset }))
   }
   const page = visible.snapshot?.page ?? null
+  const selectedRecord = !visible.busy && supported && selection?.scope === baseScope && selection.snapshot === visible.snapshot
+    ? page?.items.find((item) => item.id === selection.id) ?? null : null
+
+  const linkedRecord = !visible.busy && supported && accountLink?.scope === baseScope && accountLink.snapshot === visible.snapshot
+    ? page?.items.find((item) => item.id === accountLink.id) ?? null : null
+  const invalidateLinkedSession = useCallback((token: string) => { if (currentToken.current === token) onUnauthorized() }, [onUnauthorized])
 
   return <section data-admin-wallet-transactions>
+    {linkedRecord ? <section data-wallet-linked-history><button type="button" onClick={() => setAccountLink(null)}>返回原交易列表</button><WalletAccountHistoryWorkspace key={linkedRecord.walletAccountId} session={session} tenantId={tenantId} linkedAccountId={linkedRecord.walletAccountId} invalidateSession={invalidateLinkedSession} /></section> : <>
     <div className="page-head"><div><span>READ ONLY · {session.user.environment}</span><h2>Wallet Transactions</h2><p>{tenantId} · Backend 精确 14 字段交易合同；分页、筛选、管理员和环境均绑定当前会话。</p></div><button className="primary-btn" disabled={!supported || visible.busy} onClick={() => void load()}><RefreshCw className={visible.busy ? 'spin' : ''} />刷新交易</button></div>
     {!supported && <section className="unavailable"><AlertTriangle /><div><h3>Admin Wallet Transaction Gate Closed</h3><p>仅允许当前租户的 SANDBOX/TEST 有效管理员会话；不会向 UAT 或 PRODUCTION 发出请求。</p></div></section>}
     {supported && <div className="card-transaction-filters">
@@ -119,6 +135,17 @@ export function WalletTransactionsWorkspace({
     </div>}
     {visible.error && <div className="inline-error page-error" role="alert"><AlertTriangle />{visible.error}{page ? ' · 已保留同一作用域的已验证快照。' : ''}</div>}
     {visible.busy && <p>正在核验当前交易页…</p>}
-    {!visible.busy && page && <article className="panel"><div className="panel-title"><div><h3>Verified Wallet Transactions</h3><p>严格消费 Backend 14 个公开 Admin 字段；不接受 customer、Provider 或任意额外字段。</p></div><span className="record-count">{page.total} TOTAL</span></div>{page.items.length ? <div className="table-wrap"><table><thead><tr><th>Created</th><th>ID</th><th>Account</th><th>Type</th><th>Status</th><th>Asset</th><th>Amount</th><th>Reference</th></tr></thead><tbody>{page.items.map((item) => <tr key={item.id}><td>{item.createdAt}</td><td>{item.id}</td><td>{item.walletAccountId}</td><td>{item.type}</td><td>{item.status}</td><td>{item.assetCode}</td><td>{item.amount}</td><td>{item.referenceType} · {item.referenceId}</td></tr>)}</tbody></table></div> : <div className="table-empty"><Search />当前筛选页没有交易。</div>}<div className="wallet-operation-pagination"><button disabled={visible.busy || page.offset === 0} onClick={() => movePage(Math.max(0, page.offset - page.limit))}>上一页</button><span>{page.items.length ? `${page.offset + 1}–${page.offset + page.items.length}` : '0'} / {page.total}</span><button disabled={visible.busy || !page.hasMore} onClick={() => movePage(page.offset + page.limit)}>下一页</button></div></article>}
+    {!visible.busy && page && <article className="panel"><div className="panel-title"><div><h3>Verified Wallet Transactions</h3><p>严格消费 Backend 14 个公开 Admin 字段；不接受 customer、Provider 或任意额外字段。</p></div><span className="record-count">{page.total} TOTAL</span></div>{page.items.length ? <div className="table-wrap"><table><thead><tr><th>Created</th><th>ID</th><th>Account</th><th>Type</th><th>Status</th><th>Asset</th><th>Amount</th><th>Reference</th><th>查看</th></tr></thead><tbody>{page.items.map((item) => <tr key={item.id}><td>{item.createdAt}</td><td>{item.id}</td><td>{item.walletAccountId}</td><td>{item.type}</td><td>{item.status}</td><td>{item.assetCode}</td><td>{item.amount}</td><td>{item.referenceType} · {item.referenceId}</td><td><button type="button" onClick={() => visible.snapshot && setSelection({ scope: baseScope, snapshot: visible.snapshot, id: item.id })}>查看记录</button><button type="button" onClick={() => visible.snapshot && setAccountLink({ scope: baseScope, snapshot: visible.snapshot, id: item.id })}>查看关联账户历史</button></td></tr>)}</tbody></table></div> : <div className="table-empty"><Search />当前筛选页没有交易。</div>}<div className="wallet-operation-pagination"><button disabled={visible.busy || page.offset === 0} onClick={() => movePage(Math.max(0, page.offset - page.limit))}>上一页</button><span>{page.items.length ? `${page.offset + 1}–${page.offset + page.items.length}` : '0'} / {page.total}</span><button disabled={visible.busy || !page.hasMore} onClick={() => movePage(page.offset + page.limit)}>下一页</button></div></article>}
+    {selectedRecord && <article className="panel" data-wallet-transaction-record aria-label="钱包交易列表快照">
+      <div className="panel-title"><div><h3>查看交易记录 · 列表快照</h3><p>仅展示当前已验证列表中的公开字段；未请求独立详情接口，不代表 Wallet Operation 或资金成功。</p></div><button type="button" onClick={() => setSelection(null)}>关闭记录</button></div>
+      <dl>{([
+        ['交易 ID', selectedRecord.id], ['账户', selectedRecord.walletAccountId],
+        ['类型', selectedRecord.type], ['状态', selectedRecord.status],
+        ['资产', selectedRecord.assetCode], ['金额', selectedRecord.amount],
+        ['引用类型', selectedRecord.referenceType], ['引用 ID', selectedRecord.referenceId],
+        ['创建时间', selectedRecord.createdAt], ['更新时间', selectedRecord.updatedAt],
+      ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未提供'}</dd></div>)}</dl>
+    </article>}
+    </>}
   </section>
 }

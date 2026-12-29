@@ -80,19 +80,23 @@ export function WalletAccountHistoryWorkspace({
   session,
   tenantId,
   invalidateSession,
+  linkedAccountId,
   client = defaultClient,
   now = Date.now,
 }: {
   session: AdminSession
   tenantId: string
   invalidateSession: (expectedAccessToken: string) => void
+  linkedAccountId?: string
   client?: WalletAccountHistoryClient
   now?: () => number
 }) {
   const environment = session.user.environment as DataSource
   const supportedEnvironment = environment === 'SANDBOX' || environment === 'TEST'
   const [draftAccountId, setDraftAccountId] = useState('')
-  const [accountId, setAccountId] = useState('')
+  const [manualAccountId, setAccountId] = useState('')
+  const linkedMode = linkedAccountId !== undefined
+  const accountId = linkedMode ? (linkedAccountId ?? '') : manualAccountId
   const [query, setQuery] = useState<AdminWalletOperationQuery>(initialQuery)
   const accountValid = accountPattern.test(draftAccountId.trim())
   const tokenScope = useRef<{ token: string; marker: string } | null>(null)
@@ -147,6 +151,7 @@ export function WalletAccountHistoryWorkspace({
   }, [accountId, baseScope, environment, load, now, queryValid, session, supportedEnvironment, tenantId])
 
   const applyAccount = () => {
+    if (linkedMode) return
     const next = draftAccountId.trim()
     if (!accountPattern.test(next)) return
     abortCurrentRequest(lifecycle.requestAbort)
@@ -169,9 +174,10 @@ export function WalletAccountHistoryWorkspace({
 
   return <section data-wallet-account-history-workspace>
     <div className="page-head"><div><span>READ ONLY · {environment}</span><h2>Wallet Account History</h2><p>{tenantId} · 按真实 Account ID 核验费用、开卡、消费、提现、分润及资金流水。</p></div><button className="primary-btn" disabled={visible.busy || !accountId || !queryValid || !sessionAllowed || !supportedEnvironment} onClick={() => void load()}><RefreshCw className={visible.busy ? 'spin' : ''} />刷新账户历史</button></div>
+    {linkedMode && <p role="note">账户来自当前已验证交易的 walletAccountId；关联模式不允许改写账户，也不把交易记录当作 Wallet Operation。</p>}
     {(!supportedEnvironment || !sessionAllowed) && <section className="unavailable"><AlertTriangle /><div><h3>Account History Gate Closed</h3><p>只允许有效 SANDBOX/TEST Admin Session；不会向 UAT 或 PRODUCTION 请求数据。</p></div></section>}
     {supportedEnvironment && sessionAllowed && <>
-      <section className="lookup-panel compact"><input value={draftAccountId} maxLength={128} onChange={(event) => setDraftAccountId(event.target.value)} placeholder="真实 Wallet Account ID" /><button disabled={!accountValid || visible.busy} onClick={applyAccount}><Search />查询账户</button>{draftAccountId && !accountValid && <small>Account ID 仅允许 2–128 位字母、数字、点、冒号、下划线或连字符。</small>}</section>
+      <section className="lookup-panel compact"><input value={linkedMode ? linkedAccountId : draftAccountId} readOnly={linkedMode} maxLength={128} onChange={(event) => { if (!linkedMode) setDraftAccountId(event.target.value) }} placeholder="真实 Wallet Account ID" /><button disabled={linkedMode || !accountValid || visible.busy} onClick={applyAccount}><Search />查询账户</button>{draftAccountId && !accountValid && <small>Account ID 仅允许 2–128 位字母、数字、点、冒号、下划线或连字符。</small>}</section>
       <div className="wallet-operation-filters">
         <label>状态<select value={query.status ?? ''} onChange={(event) => changeQuery({ status: event.target.value ? event.target.value as AdminWalletOperationQuery['status'] : undefined })}><option value="">全部</option>{ADMIN_WALLET_OPERATION_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
         <label>类型<select value={query.type ?? ''} onChange={(event) => changeQuery({ type: event.target.value ? event.target.value as AdminWalletOperationQuery['type'] : undefined })}><option value="">全部</option>{ADMIN_WALLET_OPERATION_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>

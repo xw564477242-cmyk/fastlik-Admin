@@ -2,6 +2,7 @@
 const tenant = '/admin/tenants/b9_tenant_A_20261016'
 const objectId = '[A-Za-z0-9_-]{2,128}'
 const traceId = '[A-Za-z0-9._:-]{8,128}'
+const feeTypes = ['CARD_ISSUANCE','CARD_MONTHLY','USDT_DEPOSIT','CARD_SPEND','FX_CONVERSION','DIGITAL_ASSET_WITHDRAWAL','CASH_WITHDRAWAL','REFERRAL_SETTLEMENT','THIRD_PARTY_PAYMENT']
 const reads: ReadonlyArray<{path: RegExp; keys: readonly string[]; environment?: true}> = [
  {path:new RegExp('^'+tenant+'$'), keys:[]},
  {path:new RegExp('^'+tenant+'/management/(branding|capabilities)$'),keys:['environment'],environment:true},
@@ -20,6 +21,8 @@ const reads: ReadonlyArray<{path: RegExp; keys: readonly string[]; environment?:
  {path:new RegExp('^'+tenant+'/dashboards/(treasury|settlement|risk)$'),keys:['environment','highValueThresholdMinor'],environment:true},
  {path:new RegExp('^'+tenant+'/integrations/readiness$'),keys:[]},
  {path:new RegExp('^'+tenant+'/(card-products|fee-policy)$'),keys:[]},
+ {path:new RegExp('^'+tenant+'/customers/'+objectId+'/referral$'),keys:['environment'],environment:true},
+ {path:new RegExp('^'+tenant+'/fee-assessments$'),keys:['environment','feeType','assetCode','from','to','limit','offset'],environment:true},
  {path:new RegExp('^'+tenant+'/api-clients$'),keys:['limit','offset','search']},
  {path:new RegExp('^'+tenant+'/api-clients/'+objectId+'$'),keys:[]},
  {path:new RegExp('^'+tenant+'/events$'),keys:['environment','limit','offset','search'],environment:true},
@@ -45,14 +48,19 @@ const reads: ReadonlyArray<{path: RegExp; keys: readonly string[]; environment?:
  {path:new RegExp('^'+tenant+'/treasury/funds-instructions/'+objectId+'$'),keys:['environment'],environment:true},
 ]
 export function restoredAdminReadAllowed(target:string, method='GET'):boolean {
- if(method!=='GET'||typeof target!=='string'||target.length>4096||[...target].some(c=>c.charCodeAt(0)<33||c.charCodeAt(0)>126))return false
+ if(method!=='GET'||typeof target!=='string'||target.length>4096||!/^[\x21-\x7e]+$/.test(target))return false
  const [path,query,extra]=target.split('?')
  if(extra!==undefined||/[%\\;#]/.test(path)||path.includes('//')||/\/(?:\.|\.\.)(?:\/|$)/.test(path))return false
  const route=reads.find(r=>r.path.test(path));if(!route)return false
+ const isFee=path===tenant+'/fee-assessments'
  const seen=new Set<string>()
  for(const [key,value] of new URLSearchParams(query??'')){
   if(!route.keys.includes(key)||seen.has(key)||!value)return false;seen.add(key)
   if(key==='environment'&&value!=='TEST')return false
+  if(isFee&&key==='feeType'&&!feeTypes.includes(value))return false
+  if(isFee&&key==='limit'&&(!/^[1-9][0-9]?$/.test(value)||Number(value)>50))return false
+  if(isFee&&key==='offset'&&(!/^(?:0|[1-9][0-9]{0,5})$/.test(value)||Number(value)>100000))return false
+  if(isFee&&['from','to'].includes(key)&&(!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value))return false
   if(key==='limit'&&!/^(?:[1-9][0-9]?|100)$/.test(value))return false
   if(key==='offset'&&!/^(?:0|[1-9][0-9]{0,8})$/.test(value))return false
   if(key==='assetCode'&&!/^[A-Z0-9]{2,12}$/.test(value))return false
@@ -69,5 +77,6 @@ export function restoredAdminReadAllowed(target:string, method='GET'):boolean {
   if(key==='currency'&&!/^[A-Z]{3}$/.test(value))return false
   if(key==='cursor'&&!/^[A-Za-z0-9._-]{1,2048}$/.test(value))return false
  }
+ if(isFee){const q=new URLSearchParams(query??'');if(q.has('from')&&q.has('to')&&q.get('from')!>q.get('to')!)return false}
  return !route.environment||seen.has('environment')
 }

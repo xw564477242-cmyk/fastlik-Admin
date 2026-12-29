@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const ts=require('typescript');
+const React=require('react');
+const {create,act}=require('react-test-renderer');
+const src=file=>fs.readFileSync(new URL('../src/'+file,'file://'+__filename),'utf8');
+const compile=(source,globals={})=>{const module={exports:{}};const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;vm.runInNewContext('(function(require,module,exports){'+code+'\n})',{...globals})(require,module,module.exports);return module.exports;};
+const {TenantDirectory}=compile(src('TenantDirectory.tsx'));
+const app=src('AdminApp.tsx');
+const ast=ts.createSourceFile('AdminApp.tsx',app,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const declaration=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='TenantWorkspace');
+assert.ok(declaration,'actual mounted TenantWorkspace required');
+const tenant=i=>({id:'tenant_'+i,brandName:'Brand '+String(i).padStart(2,'0'),legalName:'Legal '+i,slug:'slug_'+i,status:'ACTIVE',environment:'TEST',createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-01-01T00:00:00.000Z'});
+const tenants=Array.from({length:13},(_,i)=>tenant(i+1));
+const button=(node,label)=>node.root.findAllByType('button').find(b=>b.children.join('')===label);
+const input=node=>node.root.findByType('input');
+const text=node=>JSON.stringify(node.toJSON());
+const rows=node=>node.root.findByType('tbody').findAllByType('tr');
+function workspaceHarness(){let calls=0;const {TenantWorkspace}=compile(declaration.getText(ast)+'\nexport {TenantWorkspace}',{...React,AbortController,TenantDirectory,runtimeConfig:{previewReadOnly:true},productionApi:{tenant:async(_url,_token,id)=>{calls++;return tenants.find(t=>t.id===id)}},DEFAULT_API:'/api',PageHeading:()=>null,TenantCreatePanel:()=>null,Loading:()=>null,AlertTriangle:()=>null,errorText:e=>String(e),ApiError:class extends Error{}});return {TenantWorkspace,calls:()=>calls};}
+test('loaded-directory pagination and filtering select the exact existing record',async()=>{const selected=[];let node;await act(async()=>{node=create(React.createElement(TenantDirectory,{tenants,busy:false,unverified:false,onOpen:id=>selected.push(id)}))});assert.equal(rows(node).length,10);await act(async()=>button(node,'目录下一页').props.onClick());assert.equal(rows(node).length,3);assert.match(text(node),/11–13/);await act(async()=>input(node).props.onChange({target:{value:'slug_12'}}));assert.equal(rows(node).length,1);assert.match(text(node),/1–1/);await act(async()=>button(node,'查看详情').props.onClick());assert.deepEqual(selected,['tenant_12']);await act(async()=>input(node).props.onChange({target:{value:'no-match'}}));assert.match(text(node),/没有匹配项/);assert.equal(button(node,'目录下一页').props.disabled,true);await act(async()=>node.unmount());});
+test('actual TenantWorkspace detail close preserves directory filters with no second request',async()=>{const h=workspaceHarness();let node;await act(async()=>{node=create(React.createElement(h.TenantWorkspace,{session:{accessToken:'offline-only',user:{environment:'TEST'}},tenants,selectedTenantId:'tenant_1',invalidateSession:()=>{},onCreated:()=>{}}))});await act(async()=>input(node).props.onChange({target:{value:'slug_12'}}));await act(async()=>button(node,'查看详情').props.onClick());assert.equal(h.calls(),1);assert.ok(button(node,'关闭租户详情'));await act(async()=>button(node,'关闭租户详情').props.onClick());assert.equal(h.calls(),1);assert.equal(button(node,'关闭租户详情'),undefined);assert.equal(input(node).props.value,'slug_12');assert.equal(rows(node).length,1);await act(async()=>node.unmount());});
+test('unverified directory remains distinct from a verified empty filter result',async()=>{let node;await act(async()=>{node=create(React.createElement(TenantDirectory,{tenants:[],busy:false,unverified:true,onOpen:()=>assert.fail('no open')}))});assert.match(text(node),/NOT VERIFIED/);assert.match(text(node),/不能将未验证结果视为空目录/);assert.equal(input(node).props.disabled,true);assert.equal(node.root.findAllByType('table').length,0);await act(async()=>node.unmount());});
+test('current session scope key resets directory filtering when identity changes',async()=>{const h=workspaceHarness();const props={session:{accessToken:'offline-first',user:{environment:'TEST'}},tenants,selectedTenantId:'tenant_1',invalidateSession:()=>{},onCreated:()=>{}};let node;await act(async()=>{node=create(React.createElement(h.TenantWorkspace,props))});await act(async()=>input(node).props.onChange({target:{value:'slug_12'}}));await act(async()=>node.update(React.createElement(h.TenantWorkspace,{...props,session:{...props.session,accessToken:'offline-next'}})));assert.equal(input(node).props.value,'');assert.equal(rows(node).length,10);assert.equal(h.calls(),0);await act(async()=>node.unmount());});

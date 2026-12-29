@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError, DEFAULT_API, productionApi, type AdminSession, type AdminReadQuery } from './productionApi'
 import { runtimeConfig } from './runtimeConfig'
+import { parseTenantDetailResponse } from './tenantDetailContract'
 
 type Mode='branding'|'products'|'audit'|'capabilities'|'roles'
 type Row=Record<string,unknown>
@@ -57,7 +58,9 @@ export function ManagementCatalogWorkspace({session,tenantId,mode,onUnauthorized
    if(!object(raw))throw new Error('管理读取合同不匹配')
    if(mode==='branding'){
     if(raw.tenantId!==tenantId||raw.environment!==session.user.environment||!object(raw.branding)||raw.branding.id!==tenantId||raw.branding.environment!==session.user.environment||Object.keys(raw.branding).some(k=>!allowedKeys.branding.includes(k))||!Array.isArray(raw.unavailableFields)||!raw.unavailableFields.every(x=>typeof x==='string'))throw new Error('品牌读取合同不匹配')
-    setResult({scope,row:raw.branding,gaps:raw.unavailableFields as string[]});return
+    let branding
+    try { branding=parseTenantDetailResponse(JSON.stringify(raw.branding),tenantId,'TEST') } catch { throw new Error('品牌读取合同不匹配；未显示不完整或未核验的配置') }
+    setResult({scope,row:branding,gaps:raw.unavailableFields as string[]});return
    }
    if(mode==='capabilities'){
     if(raw.tenantId!==tenantId||raw.environment!==session.user.environment||raw.kind!=='SOURCE_CONTRACT_MAP'||raw.runtimeHealthVerified!==false||!Array.isArray(raw.data)||raw.data.length>30||!raw.data.every(r=>object(r)&&Object.keys(r).every(k=>['module','page','contract','basis','scope'].includes(k))&&Object.values(r).every(v=>v===null||typeof v==='string')))throw new Error('源码合同地图不匹配')

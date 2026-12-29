@@ -1,3 +1,4 @@
+import { RevenueReadWorkspace } from './RevenueReadWorkspace'
 import { ManagementCatalogWorkspace } from './ManagementCatalogWorkspace'
 import { FullAdminReadWorkspace } from './FullAdminReadWorkspace'
 import { SupportReadWorkspace } from './SupportReadWorkspace'
@@ -70,6 +71,8 @@ import {
 import { useScopedRequestLifecycle } from './useScopedRequestLifecycle'
 import { WalletOperationsWorkspace } from './WalletOperationsWorkspace'
 import { WalletTransactionsWorkspace } from './WalletTransactionsWorkspace'
+import { TenantDirectory } from './TenantDirectory'
+import { RiskReadWorkspace } from './RiskReadWorkspace'
 import {
   ADMIN_CARD_TRANSACTION_STATUS_BY_TYPE,
   type AdminCardTransactionQuery,
@@ -474,7 +477,7 @@ function AuthenticatedAdmin({ session, onLogout, invalidateSession }: { session:
           {active === 'whitelabel' && runtimeConfig.previewReadOnly && <><ManagementCatalogWorkspace session={session} tenantId={tenantId} mode="branding" onUnauthorized={onLogout} /><fieldset disabled><legend>品牌扩展配置 · Backend Contract Missing · 未开放写入</legend><label>品牌素材<input placeholder="当前读取合同尚未提供" /></label><label>域名<input placeholder="当前读取合同尚未提供" /></label><button type="button">保存品牌</button><button type="button">创建交付任务</button></fieldset></>}
           {active === 'whitelabel' && !runtimeConfig.previewReadOnly && <section className="panel"><h2>品牌与白标</h2><p>以下基础品牌字段来自当前租户读取合同；OEM / ODM 项目、品牌素材、域名绑定及交付任务仍待实际合同与原件核实。</p>{selectedTenant ? <dl className="treasury-summary-grid"><div><dt>租户 ID</dt><dd>{selectedTenant.id}</dd></div><div><dt>品牌名称</dt><dd>{selectedTenant.brandName}</dd></div><div><dt>法定名称</dt><dd>{selectedTenant.legalName}</dd></div><div><dt>Slug</dt><dd>{selectedTenant.slug}</dd></div><div><dt>环境</dt><dd>{selectedTenant.environment}</dd></div></dl> : <p>尚未取得当前租户结果；不使用演示品牌。</p>}<fieldset disabled><legend>品牌与交付配置 · 未开放写入</legend><label>品牌素材<input placeholder="当前读取合同尚未提供" /></label><label>域名<input placeholder="当前读取合同尚未提供" /></label><button type="button">保存品牌</button><button type="button">创建交付任务</button></fieldset></section>}
           {active === 'system' && runtimeConfig.previewReadOnly && <ManagementCatalogWorkspace session={session} tenantId={tenantId} mode="audit" onUnauthorized={onLogout} onSelectTrace={traceId => {setTraceLink(traceId);setActive('operations')}} />}
-          {active === 'revenue' && <section><section className="panel"><h2>费率、计费与分成</h2><p>读取既有产品模板与租户费率策略。实际收入与分成应来自 FeeAssessment 和 CustomerReferral 持久化记录；固定 DEV 目录已确认这两表尚未建立，当前不能读取。策略默认值不代表已实现收入，不创建记账记录来填充页面。</p></section><CardConfigurationPanel session={session} tenantId={tenantId} onCardCreated={() => undefined} /></section>}
+          {active === 'revenue' && <section><section className="panel"><h2>费率、计费与分成</h2><p>读取既有产品模板与租户费率策略。实际收入与分成应来自 FeeAssessment 和 CustomerReferral 持久化记录；新增只读候选仅接通这两项记录，不开放财务写入。策略默认值不代表已实现收入，不创建记账记录来填充页面。</p></section>{runtimeConfig.previewReadOnly && <RevenueReadWorkspace session={session} tenantId={tenantId} onUnauthorized={onLogout} />}<CardConfigurationPanel session={session} tenantId={tenantId} onCardCreated={() => undefined} /></section>}
           {active === 'programs' && runtimeConfig.previewReadOnly && <ManagementCatalogWorkspace session={session} tenantId={tenantId} mode="products" onUnauthorized={onLogout} />}
           {active === 'programs' && <CardConfigurationPanel session={session} tenantId={tenantId} onCardCreated={() => undefined} />}
           {!runtimeConfig.previewReadOnly && active === 'cardcenter' && <CardConfigurationPanel session={session} tenantId={tenantId} onCardCreated={() => undefined} />}
@@ -485,7 +488,7 @@ function AuthenticatedAdmin({ session, onLogout, invalidateSession }: { session:
           {!unavailable[active] && !['tenants', 'subsystems', 'permissions', 'programs', 'cardcenter', 'cardhistory', 'operations', 'funds', 'merchanttesting', 'api', 'sandbox', 'revenue', 'whitelabel'].includes(active) && (
             <>
               <PageHeading title={current.label} tenant={selectedTenant?.brandName || tenantId} source={source} busy={busy} refresh={() => void load()} />
-              {busy && !sections.length ? <Loading /> : sections.map((section) => <DataCard key={section.title} section={section} query={query} />)}
+              {busy && !sections.length ? <Loading /> : sections.map((section) => (active === 'risk' || active === 'dashboards') && (section.title === '风险与合规' || section.title === 'Risk Dashboard') && !(section.value && typeof section.value === 'object' && 'status' in section.value && section.value.status === 'UNAVAILABLE') ? <RiskReadWorkspace key={`${tenantId}:${section.title}`} session={session} tenantId={tenantId} value={section.value} invalidateSession={invalidateSession} renderCard={(card) => <CardFields card={card} />} /> : <DataCard key={section.title} section={section} query={query} />)}
               {!busy && !sections.length && <Empty />}
             </>
           )}
@@ -548,15 +551,13 @@ function TenantWorkspace({ session, tenants, selectedTenantId, invalidateSession
   return <>
     <PageHeading title="租户与合作方" tenant={selectedTenantId} source={environment ?? session.user.environment} busy={busy} refresh={() => void open(selectedTenantId)} disabled={!selectedTenantId || !environment} description="点击租户条目读取当前管理员环境中的精确详情合同；切换请求时不保留旧详情。" />
     {<TenantCreatePanel session={session} onCreated={onCreated} />}
-    <article className="panel data-panel"><div className="panel-title"><div><h3>Tenant Directory</h3><p>GET /admin/tenants · 仅当前 Admin 环境</p></div><span className="record-count">{runtimeConfig.previewReadOnly && !tenants.length ? 'NOT VERIFIED' : `${tenants.length} RECORDS`}</span></div>
-      {runtimeConfig.previewReadOnly && !tenants.length ? <p role="status">尚未取得当前租户详情，不能将未验证结果视为空目录。</p> : <div className="table-wrap"><table><thead><tr><th>品牌</th><th>法定名称</th><th>Slug</th><th>状态</th><th>环境</th><th>操作</th></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.brandName}</td><td>{tenant.legalName}</td><td>{tenant.slug}</td><td>{tenant.status}</td><td>{tenant.environment}</td><td><button className="primary-btn" disabled={busy} onClick={() => void open(tenant.id)}>查看详情</button></td></tr>)}</tbody></table></div>}
-    </article>
+    <TenantDirectory key={mountedScope} tenants={tenants} busy={busy} unverified={runtimeConfig.previewReadOnly && !tenants.length} onOpen={(tenantId) => void open(tenantId)} />
     {busy && <Loading />}
     {error && <div className="inline-error page-error"><AlertTriangle />{error}</div>}
     {detail && <article className="panel card-contract-panel"><div className="panel-title"><div><h3>Tenant Detail</h3><p>GET /admin/tenants/{detail.id} · VERIFIED PUBLIC CONTRACT</p></div><span className="record-count">READ ONLY</span></div><dl className="card-contract-grid">{[
       ['Tenant ID', detail.id], ['Legal name', detail.legalName], ['Brand name', detail.brandName], ['Slug', detail.slug],
       ['Status', detail.status], ['Environment', detail.environment], ['Created at', detail.createdAt], ['Updated at', detail.updatedAt],
-    ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></article>}
+    ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><button type="button" onClick={() => setDetail(null)}>关闭租户详情</button></article>}
   </>
 }
 
