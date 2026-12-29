@@ -11,6 +11,7 @@ import { MAX_TREASURY_FUNDS_INSTRUCTION_JSON_BYTES } from './treasuryFundsInstru
 import { MAX_WALLET_OPERATION_LIST_JSON_BYTES } from './walletOperationListContract'
 import { adminKycPath, MAX_ADMIN_KYC_JSON_BYTES, parseAdminKycResponse, type AdminKycEnvironment, type AdminKycRecord } from './adminKycContract'
 import { MAX_TENANT_DETAIL_JSON_BYTES, parseTenantDetailResponse, type TenantDetail } from './tenantDetailContract'
+import { AUTH_JSON_LIMIT, AuthBoundaryError, ResponseContractError, authDisposition, browserAccessRecovery, explicitBackend401, safeAuthTrace, sameOriginAjaxHeaders, trustedProxyResponse, type AuthSource } from './authBoundary'
 
 export const DEFAULT_API = runtimeConfig.apiUrl
 export type { DataSource } from './adminRoutes'
@@ -60,6 +61,7 @@ type ApiResponsePolicy =
  | Readonly<{format:'bounded-text';maxBytes:number}>
 
 const jsonResponsePolicy:ApiResponsePolicy={format:'json'}
+const accessRecovery=browserAccessRecovery()
 
 const readBoundedResponseText=async(response:Response,maxBytes:number):Promise<string>=>{
  const contentLength=response.headers.get('content-length')
@@ -92,6 +94,9 @@ export async function apiRequest<T>(path:string,token?:string,method='GET',body?
   if (runtimeConfig.previewReadOnly && !previewBrowserRequestAllowed(path, method)) throw new Error('Preview business mutation or route refused')
 
  if(!launchAdminRequestAllowed(path,method.toUpperCase()))throw new ApiError(0,path,'launch-readonly','首发只读后台不支持此业务操作')
+ const source:AuthSource={appOrigin:window.location.origin,requestUrl:new URL(`${DEFAULT_API}${path}`,window.location.origin).href,apiBase:DEFAULT_API,
+  sourceCommit:runtimeConfig.buildIdentity.sourceCommit,sourceSnapshot:runtimeConfig.buildIdentity.sourceSnapshot}
+ const recoveryTicket=accessRecovery.capture()
  const controller=new AbortController();const timeout=window.setTimeout(()=>controller.abort(),20_000);const trace=newTrace()
  const abortFromCaller=()=>controller.abort()
  if(externalSignal?.aborted)controller.abort()
@@ -99,10 +104,30 @@ export async function apiRequest<T>(path:string,token?:string,method='GET',body?
  try{
   const response=await fetch(`${DEFAULT_API}${path}`,{
    mode:'cors',...(runtimeConfig.previewReadOnly && DEFAULT_API==='/api' ? {credentials:'same-origin' as const} : {credentials:'omit' as const}),cache:'no-store',signal:controller.signal,method,
-   headers:{Accept:'application/json','X-Trace-Id':trace,...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
+   headers:{Accept:'application/json','X-Trace-Id':trace,...sameOriginAjaxHeaders(source),...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
    ...(body?{body:JSON.stringify(body)}:{})
   })
-  const returned=response.headers.get('x-trace-id')||trace
+  const returned=safeAuthTrace(response.headers.get('x-trace-id'),trace)
+  const disposition=authDisposition(response,source)
+  if(disposition==='access'){
+   accessRecovery.require(recoveryTicket,source)
+   throw new AuthBoundaryError('access',response.status,returned)
+  }
+  if(disposition==='unknown')throw new AuthBoundaryError('unknown',response.status,returned)
+  if(disposition==='invalid-response')throw new ResponseContractError(response.status,returned)
+  if(disposition==='backend-candidate'){
+   let payload:unknown
+   try{payload=JSON.parse(await readBoundedResponseText(response,Math.min(AUTH_JSON_LIMIT,responsePolicy.format==='bounded-text'?responsePolicy.maxBytes:AUTH_JSON_LIMIT)))}
+   catch(error){
+    if(controller.signal.aborted)throw new DOMException('API request aborted','AbortError')
+    if(error instanceof DOMException&&error.name==='AbortError')throw error
+    throw new AuthBoundaryError('unknown',response.status,returned)
+   }
+   if(!explicitBackend401(payload))throw new AuthBoundaryError('unknown',response.status,returned)
+   const raw=(payload as {message?:unknown}).message
+   const message=typeof raw==='string'?raw:Array.isArray(raw)&&raw.every(item=>typeof item==='string')?raw.join(', '):'API 401'
+   throw new ApiError(401,path,returned,`${message} · HTTP 401 · Trace ${returned}`)
+  }
   if(!response.ok){
    let message=`API ${response.status}`
    try{
@@ -113,10 +138,17 @@ export async function apiRequest<T>(path:string,token?:string,method='GET',body?
    }catch{}
    throw new ApiError(response.status,path,returned,`${message} · HTTP ${response.status} · Trace ${returned}`)
   }
-  if(responsePolicy.format==='bounded-text')return await readBoundedResponseText(response,responsePolicy.maxBytes) as T
-  return response.json() as Promise<T>
+  let result:unknown
+  try{result=responsePolicy.format==='bounded-text'?await readBoundedResponseText(response,responsePolicy.maxBytes):await response.json()}
+  catch(error){
+   if(controller.signal.aborted)throw new DOMException('API request aborted','AbortError')
+   if(error instanceof DOMException&&error.name==='AbortError')throw error
+   throw new ResponseContractError(response.status,returned)
+  }
+  if(trustedProxyResponse(response,source))accessRecovery.confirm(recoveryTicket)
+  return result as T
  }catch(error){
-  if(error instanceof ApiError)throw error
+  if(error instanceof ApiError||error instanceof AuthBoundaryError||error instanceof ResponseContractError)throw error
   if(error instanceof DOMException&&error.name==='AbortError'){
    if(externalSignal?.aborted)throw new ApiError(499,path,trace,`API request cancelled · HTTP 499 · Trace ${trace}`)
    throw new ApiError(408,path,trace,`API timeout · HTTP 408 · Trace ${trace}`)

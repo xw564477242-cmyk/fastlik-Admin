@@ -4,7 +4,6 @@ const objectId = '[A-Za-z0-9_-]{2,128}'
 const traceId = '[A-Za-z0-9._:-]{8,128}'
 const feeTypes = ['CARD_ISSUANCE','CARD_MONTHLY','USDT_DEPOSIT','CARD_SPEND','FX_CONVERSION','DIGITAL_ASSET_WITHDRAWAL','CASH_WITHDRAWAL','REFERRAL_SETTLEMENT','THIRD_PARTY_PAYMENT']
 const reads: ReadonlyArray<{path: RegExp; keys: readonly string[]; environment?: true}> = [
- {path:new RegExp('^'+tenant+'/users/'+objectId+'/(profile|security)$'),keys:['environment'],environment:true},
  {path:new RegExp('^'+tenant+'$'), keys:[]},
  {path:new RegExp('^'+tenant+'/management/(branding|capabilities)$'),keys:['environment'],environment:true},
  {path:new RegExp('^'+tenant+'/management/(products|roles)$'),keys:['environment','limit','offset','search'],environment:true},
